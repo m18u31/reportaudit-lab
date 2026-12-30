@@ -122,9 +122,13 @@ Trivy no señaló la clave de API ni la contraseña SMTP. Los patrones de secret
 8. Borrar el literal deja copias en commits anteriores. Si la credencial es válida, hay que revocarla, emitir otra, almacenarla fuera del repositorio y revisar los registros de uso. Eliminarla del código por sí solo no invalida las copias.
 9. El VEX deja una decisión verificable sobre una versión y un contexto. Para CVE-2024-34069 documenté que el arranque directo de ReportAudit usa debug=False en servicio.py:64. El depurador afectado queda desactivado. Si cambia el arranque, hay que revisar la conclusión. Ignorar la alerta perdería esa justificación.
 10. El instalador compara la suma SHA-256 calculada con la publicada para la descarga. Una diferencia permite rechazar el archivo. La coincidencia no garantiza que sea inocuo. Como ilustra el caso Trivy de 2026, si se compromete el proceso de publicación pueden distribuirse un binario alterado y su suma correspondiente.
-11.
-12.
-
+11. Al sacar las credenciales del código dejaron de aparecer en la versión actual. Gitleaks encontró dos en el commit 520edc9 porque Git conserva las versiones anteriores. Lo que anula su utilidad es revocarlas y sustituirlas en el proveedor. La línea base solo evita avisos repetidos.
+12. Al principio había dependencias vulnerables. Exigir pip-audit desde G habría bloqueado también los cambios necesarios para avanzar. Después de actualizar las dependencias en la PR #20 se exigió el control. Es el efecto de trinquete: la PR #25 intentó volver a una versión vulnerable de Werkzeug y el control falló.
+13. Dependabot avisa cuando se conoce un problema en una dependencia, incluso sin cambios en el código. El control obligatorio pip-audit comprueba la propuesta concreta e impide fusionarla si falla.
+14. Un Issue público revelaría el fallo antes de poder corregirlo. El canal privado permite coordinar el aviso y la solución. SECURITY.md explica qué versiones tienen soporte, cómo informar y qué respuesta esperar.
+15. La atestación de procedencia vincula el paquete con el repositorio y el workflow de la etiqueta v1.0.0. SHA256SUMS detecta cambios si las sumas son fiables, pero alguien podría sustituir ambos archivos y sus sumas. Ni la firma ni las huellas descartan fallos en el código o un proceso de construcción comprometido.
+16. Maintained dio 0 porque el proyecto tiene menos de 90 días. Las PR recientes demuestran actividad. Hay que consultar el motivo de la puntuación antes de interpretar ese cero como abandono.
+17. En B5 propuse informes de análisis y un registro de vulnerabilidades evaluadas. Ahora puedo enlazar los informes de Grype y Trivy y el VEX. Sigue faltando un informe de pruebas específicas de configuración segura por defecto con Pytest.
 
 ## F.3 — SonarQube Cloud
 
@@ -146,10 +150,71 @@ Las 13 alertas corresponden a Flask (directa, via -r requirements.in), Jinja2 y 
 | #4 | Enable Dependabot alerts and security updates | PR #17 y alerta #13 de Dependabot (PR #20) |
 | #5 | Remediate the findings of the security audit | [PR #21](https://github.com/m18u31/reportaudit-lab/pull/21) |
 | #6 | Upgrade the vulnerable dependencies | [PR #20](https://github.com/m18u31/reportaudit-lab/pull/20) |
-| #7 | Publish the audit log and the before/after evidence | |
-| #8 | Detect ReportAudit credentials in the whole Git history | |
-| #9 | Make SCA and secret scanning required checks on main | |
-| #10 | Publish a security policy and a private vulnerability reporting channel | |
-| #11 | Release v1.0.0 with an SBOM and signed provenance | |
-| #12 | Measure supply-chain maturity with OpenSSF Scorecard | |
-| #13 | Build the CRA evidence index | |
+| #7 | Publish the audit log and the before/after evidence | PR #22 |
+| #8 | Detect ReportAudit credentials in the whole Git history | PR #23 |
+| #9 | Make SCA and secret scanning required checks on main | PR #24, prueba #25 y protección de main (P.4) |
+| #10 | Publish a security policy and a private vulnerability reporting channel | PR #26 y aviso privado. Intercambio de roles pendiente. |
+| #11 | Release v1.0.0 with an SBOM and signed provenance | PR #27 y Release v1.0.0 verificada (R.3) |
+| #12 | Measure supply-chain maturity with OpenSSF Scorecard | PR #28 y Scorecard 7,0/10 |
+| #13 | Build the CRA evidence index | PR de entrega en la rama docs/expediente-evidencias |
+---
+
+## Bloque final — Publicar y demostrar (Partes O–T)
+
+### O. Secretos en el historial (Gitleaks)
+
+| Escaneo | Comando | N.º de hallazgos | Commit(s) donde aparecen |
+|---|---|---|---|
+| Código actual, reglas por defecto | `gitleaks dir app` | 0 | Ninguno |
+| Historial, reglas por defecto | `gitleaks git .` | 1 | 520edc91 (L21) |
+| Historial, con regla propia | `gitleaks git . -c .gitleaks.toml` | 2 | 520edc91 (L21 y L22) |
+| Historial, tras .gitleaksignore | `gitleaks git . -c .gitleaks.toml` | 0 | Ninguno nuevo |
+
+El código actual lee las credenciales del entorno. El commit de importación conserva los literales porque la corrección añadió un commit sin borrar los anteriores. En un servicio real, revocar las credenciales y sustituirlas impediría usar las copias expuestas. En el laboratorio se simuló la rotación. Las dos huellas solo exceptúan esas coincidencias del commit original. Desactivar la regla impediría detectar nuevas exposiciones.
+
+### P. Puertas obligatorias en main
+
+| Check | ¿Exigido en main? | Resultado en el PR de prueba (test/puerta-sca) |
+|---|---|---|
+| SAST - SonarQube Cloud | Sí | Pasó |
+| SAST - CodeQL | Sí | Pasó |
+| SCA - pip-audit | Sí | Falló por un conflicto de dependencias al fijar Werkzeug 3.0.1 (ResolutionImpossible). No se generó la lista de avisos. |
+| Secretos - Gitleaks | Sí | Pasó |
+
+La PR #25 se cerró sin fusionar. Tras la prueba, main exige los cuatro controles y una aprobación. Dependabot avisa y propone actualizaciones. El control obligatorio de pip-audit impide fusionar si falla. En la parte G aún había dependencias vulnerables y exigirlo habría bloqueado otros cambios. Primero se actualizaron en la PR #20 y después se activó el requisito para evitar regresiones.
+
+### Q. Divulgación coordinada (simulacro)
+
+- Informe recibido de (usuario de GitHub): vgmobility
+- Identificador del borrador de aviso (GHSA-…): GHSA-3g7f-94j6-63m3
+- Severidad y vector CVSS: Moderada (6.2), CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N
+- CWE: CWE-89 (SQL Injection)
+- Versiones afectadas / versión corregida: pip, reportaudit, < 1.0.0 / 1.0.0
+
+### R. Versión 1.0.0 verificable
+
+| Comprobación | Comando | Resultado |
+|---|---|---|
+| Huellas SHA-256 | `sha256sum -c SHA256SUMS` | OK en el paquete y el SBOM. Detecta cambios respecto a SHA256SUMS. |
+| Procedencia (SLSA) | `gh attestation verify reportaudit-1.0.0.tar.gz --repo …` | Verification succeeded! publicar-version.yml, etiqueta v1.0.0. Detecta una procedencia ajena al repositorio. |
+| SBOM atestado | `gh attestation verify … --predicate-type https://cyclonedx.org/bom` | Verification succeeded! La firma CycloneDX vincula el inventario al paquete y permite detectar su sustitución. |
+| Archivo alterado | `gh attestation verify alterado.tar.gz --repo …` | Huellas distintas (ae8d4348 y 636ec9b4). HTTP 404 al buscar la atestación de la copia. |
+
+### S. Madurez (OpenSSF Scorecard)
+
+| Check | Puntuación (0–10) | Qué la explica |
+|---|---|---|
+| Puntuación global | 7,0 | [Scorecard v5.5.0](https://scorecard.dev/viewer/?uri=github.com/m18u31/reportaudit-lab), commit 0f6a685. Seis ceros. Se muestran los cinco primeros del visor. Contributors también obtuvo 0 al no identificar organizaciones contribuyentes. |
+| Maintained | 0 | El repositorio tiene menos de 90 días. La falta de historial no demuestra abandono. |
+| Pinned-Dependencies | 0 | Los workflows usan etiquetas como actions/checkout@v6, que pueden cambiar de destino, en vez de hashes de commit completos. |
+| Fuzzing | 0 | Scorecard no detectó pruebas automatizadas con entradas generadas para descubrir fallos. |
+| CII-Best-Practices | 0 | Scorecard no detectó que el proyecto hubiera solicitado la insignia de buenas prácticas de OpenSSF. |
+| License | 0 | No se detectó un archivo de licencia en el repositorio. |
+
+Para elegir una dependencia priorizaría Pinned-Dependencies. El 0 de ReportAudit señala un riesgo concreto de sustitución de acciones que se puede reducir fijando sus hashes. Maintained resulta engañoso si se interpreta su 0 como abandono cuando el historial aún es corto.
+
+### T. Expediente de evidencias
+
+Ver `docs/cra/expediente-evidencias.md`.
+
+Véase la respuesta 17 y las filas 1 y 2 del expediente.
