@@ -13,15 +13,16 @@ corregir. No uses este código como ejemplo de cómo hacer las cosas.
 
 import hashlib
 import os
-import re
 import sqlite3
+import string
 import subprocess
 
 import yaml
 
 NOTIFICATION_API_KEY = os.environ.get("REPORTAUDIT_NOTIFICATION_API_KEY", "")
 SMTP_PASSWORD = os.environ.get("REPORTAUDIT_SMTP_PASSWORD", "")
-NOMBRE_HTML_VALIDO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.html")
+INICIO_VALIDO = string.ascii_letters + string.digits + "_"
+CARACTERES_VALIDOS = INICIO_VALIDO + ".-"
 
 RUTA_DB = os.path.join(os.path.dirname(__file__), "..", "reportes.db")
 
@@ -46,7 +47,13 @@ def buscar_reportes_cliente(nombre_cliente, ruta_db=RUTA_DB):
 
 def convertir_a_pdf(nombre_archivo):
     """Convierte un reporte HTML a PDF usando la utilidad del sistema."""
-    if not NOMBRE_HTML_VALIDO.fullmatch(nombre_archivo):
+    base, extension = os.path.splitext(nombre_archivo)
+    if (
+        extension != ".html"
+        or not base
+        or base[0] not in INICIO_VALIDO
+        or any(c not in CARACTERES_VALIDOS for c in base)
+    ):
         raise ValueError("Nombre de archivo no válido")
     salida = nombre_archivo + ".pdf"
     try:
